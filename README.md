@@ -11,12 +11,13 @@ whowrotethis/        data gathering: builds authorship_chunks.csv from the novel
   build_chunks.py    PDF/TXT -> cleaned, Latin-script, 300-word passages
   normalise.py       variant normalisation (ijekavian -> ekavian, lexical doublets)
   metadata.csv       one row per novel (author, country group, title, year, edition, variant)
+  texts/             novel files (private repository only; do not redistribute)
 notebooks/           EDA, models, evaluation
 src/                 shared code (features, splits, models)
 results/             figures and metric tables
 ```
 
-The novel texts and the generated `authorship_chunks.csv` are **not** included: raw texts are used for analysis only and are not redistributed. Only code, metadata and derived results are shared.
+Raw texts are used for analysis only and must not be redistributed. `authorship_chunks.csv` is not committed; rebuild it with the steps below.
 
 ## Setup
 
