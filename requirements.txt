@@ -1,0 +1,14 @@
+# data gathering
+pandas
+pypdf
+
+# analysis and classic models
+numpy
+scikit-learn
+matplotlib
+seaborn
+jupyter
+
+# BERTić (classla/bcms-bertic)
+torch
+transformers

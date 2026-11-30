@@ -1,0 +1,28 @@
+# Copyrighted source material: never commit raw novels or passage text
+whowrotethis/texts/
+texts/
+*.pdf
+*.epub
+whowrotethis/authorship_chunks.csv
+authorship_chunks*.csv
+
+# Large model artefacts
+*.pt
+*.bin
+*.safetensors
+*.npy
+*.npz
+checkpoints/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
