@@ -56,14 +56,39 @@ WORD_MAP = {
 LJE_JAT_PREFIXES = ("voljel", "voljet", "voljeh", "željel", "željet", "željeh", "boljel", "boljet")
 
 # words where a matching pattern is NOT a jat reflex
-EXCEPT_WORDS = {"dijeta", "dijetu", "dijetom"}  # "diet"; extend as you find errors
-EXCEPT_PREFIXES = ("objek", "subjek", "projek", "injek", "izjed", "razjed", "podjedn", "trajek",
+EXCEPT_WORDS = {"dijeta", "dijetu", "dijetom",          # "diet"; extend as you find errors
+                "čijem", "čijeg", "čijega", "čijemu"}   # forms of čiji ("whose")
+EXCEPT_PREFIXES = ("objek", "subjek", "projek", "injek", "izjed", "razjed", "trajek",
                    "nijed",              # nijedan, nijedna, nijednom ("not one", same in both variants)
-                   "sjedin", "ujedin",   # sjediniti, ujediniti (s-/u- + jedin-, not jat)
                    "izjes", "objeruč",   # izjesti, objeručke
-                   "hijer", "pijetet",   # hijerarhija, pijetet (loanwords)
+                   "hijer", "pijetet", "orijent", "higijen",   # loanwords
+                   "prijem",             # prijem, prijemni ("reception", same in both variants)
                    "bijeljin")           # Bijeljina (place name)
-VERB_IJE = re.compile(r"^(?:ub|pop|isp|raz|na|za|po|do|pro|iz|pre|od|sa|s)?(?:p|b|š|kr|l|v|m)ij(?:em|eš|emo|ete|e)$")
+
+# prefix + a root starting with "je", not a jat reflex: odjednom, podjednako, sjediniti, odjek
+PREFIX_JE = re.compile(r"^(?:(?:od|pod|nad|ob|iz|raz|na|za)jedn|(?:s|u)jedin|(?:od|pod)jek)")
+# loanwords in -ijent: klijent, pacijent, koeficijent
+LOAN_IJE = re.compile(r"ijent")
+# verbs biti, piti, viti, liti, šiti, kriti and their prefixed forms: present tense and passive
+# participles keep "ije" in both variants (ubijem, pije, savijen, nabijeni, razbijenih)
+VERB_IJE = re.compile(r"(?:b|p|v|š|kr|l)ij(?:em|eš|e|emo|ete)$"
+                      r"|(?:b|p|v|š|kr)ij(?:en|ena|eno|eni|ene|enu|enom|enog|enoga|enoj|enim|enih|enima)$")
+# comparatives and possessives built on -ij-: ranijeg, najstarijem, Antonijev, Zarijevoj.
+# The stem must be 3+ letters so that jat words like snijeg, bijeg, brijeg, lijevo still convert.
+IJ_SUFFIX = re.compile(r"^(\w{3,})ij(eg|ega|emu|em|ev\w*)$")
+JAT_SPIJ = re.compile(r"^(?:u|do|pri|pre|na)spij")   # uspjeti, dospjeti, prispjeti
+
+
+def _keeps_ije(lw: str) -> bool:
+    if lw in EXCEPT_WORDS or lw.startswith(EXCEPT_PREFIXES):
+        return True
+    if JAT_SPIJ.match(lw):          # uspijem, dospije: jat, despite looking like ispijem (piti)
+        return False
+    if PREFIX_JE.match(lw) or LOAN_IJE.search(lw) or VERB_IJE.search(lw):
+        return True
+    m = IJ_SUFFIX.match(lw)
+    # "-ijem" is also the 1st person of jat verbs (razumijem, uspijem, dospijem): convert those
+    return bool(m) and not (m.group(2) == "em" and m.group(1).endswith(("m", "sp")))
 
 C = "bcčćdđfghjklmnprsštvzž"
 RULE_IJE = re.compile(rf"(?<=[{C}])ije(?=\w)")       # rijeka -> reka, vrijeme -> vreme (not word-final)
@@ -83,12 +108,14 @@ def _normalise_word(w: str) -> str:
     lw = w.lower()
     if lw in WORD_MAP:
         return _match_case(w, WORD_MAP[lw])
-    if lw in EXCEPT_WORDS or lw.startswith(EXCEPT_PREFIXES) or VERB_IJE.match(lw):
+    if _keeps_ije(lw):
         return w
     out = lw
     if out.startswith(LJE_JAT_PREFIXES):
         out = out.replace("lje", "le", 1)
     out = RULE_IJE.sub("e", out)
+    if JAT_SPIJ.match(out) and out.endswith("ije"):   # word-final: uspije -> uspe
+        out = out[:-3] + "e"
     out = RULE_JE.sub("e", out)
     return _match_case(w, out) if out != lw else w
 
