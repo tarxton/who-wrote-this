@@ -41,8 +41,47 @@ def read_pages(path: Path) -> list[str]:
         return [path.read_text(encoding="utf-8", errors="replace")]
     if path.suffix.lower() == ".pdf":
         from pypdf import PdfReader
-        return [(p.extract_text() or "") for p in PdfReader(str(path)).pages]
+        # layout mode keeps glyphs of one word together better than the default mode
+        # (the default splits words around č/ć/đ in some PDFs)
+        pages = []
+        for p in PdfReader(str(path)).pages:
+            try:
+                pages.append(p.extract_text(extraction_mode="layout") or "")
+            except Exception:
+                pages.append(p.extract_text() or "")
+        return pages
     raise ValueError(f"unsupported file type: {path.suffix}")
+
+
+FOOTNOTE_LINE = re.compile(r"^\s*(\d{1,2})\s+\S")
+# editors' translation notes, e.g. "Was will diese Person ... (njem.) - Što želi ova osoba ..."
+TRANSLATION_NOTE = re.compile(r"\((?:njem|lat|franc|fr|tal|engl|mađ|grč|rus|češ|polj|tur|hebr|arap|perz)\.\)")
+
+
+def strip_footnotes(pages: list[str]) -> list[str]:
+    """Drop footnotes: from the first line that starts with a number which is either used as a
+    marker earlier on the same page (e.g. 'Lächerlich!2' ... '2 Was will diese Person ...') or
+    opens a translation note '(njem.)', to the end of the page; then remove the markers."""
+    out = []
+    for p in pages:
+        lines = p.splitlines()
+        cut = None
+        for i, line in enumerate(lines):
+            m = FOOTNOTE_LINE.match(line)
+            if m and i > 0:
+                body = "\n".join(lines[:i])
+                if (re.search(rf"(?<=[^\s\d]){m.group(1)}(?!\d)", body)
+                        or TRANSLATION_NOTE.search("\n".join(lines[i:i + 3]))):
+                    cut = i
+                    break
+        if cut is None:
+            out.append(p)
+            continue
+        body = "\n".join(lines[:cut])
+        for num in {FOOTNOTE_LINE.match(l).group(1) for l in lines[cut:] if FOOTNOTE_LINE.match(l)}:
+            body = re.sub(rf"(?<=[^\s\d-]){num}(?=[\s\"'»«.,;:!?)]|$)", "", body)
+        out.append(body)
+    return out
 
 
 def strip_running_lines(pages: list[str]) -> list[str]:
@@ -55,8 +94,12 @@ def strip_running_lines(pages: list[str]) -> list[str]:
     repeated = {k for k, c in counts.items() if c >= 0.3 * len(pages)}
     out = []
     for p in pages:
+        # also drops lines holding only a page or chapter number ("12", "- 12 -", "3.", "IV.")
+        # or a section break ("***")
         lines = [l for l in p.splitlines()
-                 if key(l) not in repeated and not re.fullmatch(r"\s*[-–—]?\s*\d{1,4}\s*[-–—]?\s*", l)]
+                 if key(l) not in repeated
+                 and not re.fullmatch(r"\s*[-–—]?\s*(\d{1,4}|[IVXLC]{1,7})\.?\s*[-–—]?\s*", l)
+                 and not re.fullmatch(r"\s*[*•·#~]+(\s*[*•·#~]+)*\s*", l)]
         out.append("\n".join(lines))
     return out
 
@@ -68,7 +111,83 @@ def clean(text: str) -> str:
     text = re.sub(r"[„“”«»]", '"', text)
     text = re.sub(r"[‘’‚]", "'", text)
     text = re.sub(r"\s+", " ", text)
+    text = fix_ocr_digits(text)
     return text.strip()
+
+
+def fix_ocr_digits(text: str) -> str:
+    """OCR misreads of the one-letter words 'I' and 'O' as '1' and '0'
+    ('-1 znaš' -> '- I znaš', '0, čovječe!' -> 'O, čovječe!'). Numbers inside figures are kept."""
+    text = re.sub(r"(?<!\S)([-–—])1(?=[\s,?!.]|$)", r"\1 I", text)                # dialogue '-1'
+    text = re.sub(r"(?<![\w.,:/-])0(?=[\s,?!;\"']|$)(?!,\d)", "O", text)            # lone '0'
+    text = re.sub(r"(?<=[.!?\"] )1(?= [a-zčćžšđ])", "I", text)                     # '. 1 tada'
+    return text
+
+
+SHORT_WORDS = {"i", "a", "u", "o", "je", "se", "na", "da", "li", "ni", "pa", "te", "ti", "mi",
+               "ga", "mu", "ih", "im", "k", "s", "v", "z", "ne", "po", "za", "od", "do", "iz"}
+
+
+def split_word_rate(text: str) -> float:
+    words = re.findall(r"\w+", text.lower())
+    vocab = Counter(words)
+    frags = sum(1 for a, b in zip(words, words[1:]) if vocab[a + b] >= 3 and vocab[a] <= 3)
+    return frags / max(len(words), 1)
+
+
+def rejoin_split_words(text: str, reference: set[str]) -> tuple[str, int]:
+    """Rejoin words a PDF text layer split in two ('osje ćajući' -> 'osjećajući', 'gospođ i' ->
+    'gospođi'). `reference` holds words seen in the other, cleanly extracted novels.
+    - a lone 'č', 'ć' or 'đ' is joined to the next word;
+    - at a č/ć/đ boundary, a pair is joined when the joined form is a known word and at least
+      one half is not ('već i' stays, 'gospođ i' is joined);
+    - otherwise a pair is joined when the joined form occurs in the same novel and one half
+      is rare there and is not a common short word."""
+    vocab = Counter(re.findall(r"\w+", text.lower()))
+    known = reference | {w for w, c in vocab.items() if c >= 2}
+    joins = 0
+
+    def lone(m):  # a lone 'č'/'ć'/'đ' belongs to the previous word ('sveščić') or the next ('č uvala')
+        nonlocal joins
+        prev, letter, nxt = m.group(1), m.group(2), m.group(3)
+        joins += 1
+        if (prev + letter).lower() in known:
+            return prev + letter + " " + nxt
+        return prev + " " + letter + nxt if nxt[:1].islower() else m.group(0)
+
+    text = re.sub(r"(\w+) ([čćđČĆĐ]) (\w+)", lone, text)
+    vocab = Counter(re.findall(r"\w+", text.lower()))
+    known = reference | {w for w, c in vocab.items() if c >= 2}
+
+    def should_join(a: str, b: str) -> bool:
+        la, lb = a.lower(), b.lower()
+        if (la[-1] in "čćđ" or lb[0] in "čćđ") and b[:1].islower():
+            a_word, b_word = la in reference, lb in reference
+            if la + lb in known and not (a_word and b_word):          # 'gospođ i', 'no ći'
+                return True
+            if (a[:1].islower() and la[-1] in "čćđ" and not a_word
+                    and (len(lb) <= 3 or lb[0] in "aeiou")):           # 'simetrič ne', 'zaključ anom'
+                return True
+            # 'nau čnik': neither half is a word and one is a short fragment
+            return not (a_word or b_word) and min(len(la), len(lb)) <= 3
+        if vocab[la + lb] < 2 or (vocab[la] > 2 and vocab[lb] > 2):
+            return False
+        return not ((lb in SHORT_WORDS and vocab[la] >= 2) or (la in SHORT_WORDS and vocab[lb] >= 2))
+
+    last_join_end = -1
+
+    def repl(m):
+        nonlocal joins, last_join_end
+        if m.start() == last_join_end:  # this word was just glued to the previous one: no chains
+            return m.group(0)
+        if should_join(m.group(1), m.group(2)):
+            joins += 1
+            last_join_end = m.end()
+            return m.group(1)          # drop the space
+        return m.group(0)
+
+    # the second word is only looked ahead at, so every adjacent pair gets checked
+    return re.sub(r"(?<!\w)(\w+) (?=(\w+)(?!\w))", repl, text), joins
 
 
 def trim(text: str, start_after, end_before, novel_id) -> str:
@@ -141,7 +260,7 @@ def main():
 
     meta = pd.read_csv(args.meta, dtype=str).fillna("")
     texts_dir = Path(args.texts)
-    novels, missing = {}, []
+    novels, texts, missing = {}, {}, []
 
     for _, m in meta.iterrows():
         path = texts_dir / m["file_name"]
@@ -153,7 +272,24 @@ def main():
             print(f"  ! {m['novel_id']}: almost no text extracted ({raw_chars} chars). "
                   "The PDF is probably a scan; run OCR on it first (see README).", file=sys.stderr)
             continue
-        text = trim(clean("\n".join(strip_running_lines(pages))), m["start_after"], m["end_before"], m["novel_id"])
+        text = trim(clean("\n".join(strip_running_lines(strip_footnotes(pages)))),
+                    m["start_after"], m["end_before"], m["novel_id"])
+        texts[m["novel_id"]] = (m, text, split_word_rate(text))
+
+    # PDFs whose text layer splits words: rejoin, using the cleanly extracted novels as a word list
+    split_limit = 0.0008  # cleanly extracted novels stay around 0.02%
+    reference = set()
+    for _, text, rate in texts.values():
+        if rate <= split_limit:
+            reference.update(re.findall(r"\w+", text.lower()))
+    for nid, (m, text, rate) in texts.items():
+        if rate > split_limit:
+            text, joins = rejoin_split_words(text, reference)
+            print(f"  i {nid}: PDF text layer splits words ({rate:.2%} suspect pairs); rejoined {joins}, "
+                  f"now {split_word_rate(text):.2%}. A better edition would fix the rest.", file=sys.stderr)
+            texts[nid] = (m, text, rate)
+
+    for nid, (m, text, _) in texts.items():
         variant = m["variant"]
         if not variant:
             share = ijekavian_share(text)

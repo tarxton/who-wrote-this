@@ -23,7 +23,7 @@ WORD_MAP = {
     "vlak": "voz", "vlaka": "voza", "vlaku": "vozu", "vlakom": "vozom",
     "kazalište": "pozorište", "kazališta": "pozorišta", "kazalištu": "pozorištu",
     "sveučilište": "univerzitet", "sveučilišta": "univerziteta", "sveučilištu": "univerzitetu",
-    "obitelj": "porodica", "obitelji": "porodice", "obitelji,": "porodice", "obiteljima": "porodicama",
+    "obitelj": "porodica", "obitelji": "porodice", "obiteljima": "porodicama",
     "tjedan": "nedelja", "tjedna": "nedelje", "tjednu": "nedelji", "tjedne": "nedelje", "tjednima": "nedeljama",
     "otok": "ostrvo", "otoka": "ostrva", "otoku": "ostrvu", "otokom": "ostrvom",
     "tvornica": "fabrika", "tvornice": "fabrike", "tvornicu": "fabriku", "tvornici": "fabrici",
@@ -49,7 +49,7 @@ WORD_MAP = {
     "vidio": "video", "htio": "hteo", "živio": "živeo", "želio": "želeo", "volio": "voleo",
     "sjedio": "sedeo", "letio": "leteo", "bolio": "boleo", "umio": "umeo", "smio": "smeo",
     "razumio": "razumeo", "zavolio": "zavoleo", "doživio": "doživeo", "preživio": "preživeo",
-    "poželio": "poželeo", "ugledao": "ugledao", "zaželio": "zaželeo", "trpio": "trpeo", "šutio": "ćutao",
+    "poželio": "poželeo", "zaželio": "zaželeo", "trpio": "trpeo", "šutio": "ćutao",
 }
 
 # ijekavian "lje"/"nje" from jat (other lje/nje are genuine: polje, njega, znanje)
@@ -57,7 +57,12 @@ LJE_JAT_PREFIXES = ("voljel", "voljet", "voljeh", "željel", "željet", "željeh
 
 # words where a matching pattern is NOT a jat reflex
 EXCEPT_WORDS = {"dijeta", "dijetu", "dijetom"}  # "diet"; extend as you find errors
-EXCEPT_PREFIXES = ("objek", "subjek", "projek", "injek", "izjed", "razjed", "podjedn", "trajek")
+EXCEPT_PREFIXES = ("objek", "subjek", "projek", "injek", "izjed", "razjed", "podjedn", "trajek",
+                   "nijed",              # nijedan, nijedna, nijednom ("not one", same in both variants)
+                   "sjedin", "ujedin",   # sjediniti, ujediniti (s-/u- + jedin-, not jat)
+                   "izjes", "objeruč",   # izjesti, objeručke
+                   "hijer", "pijetet",   # hijerarhija, pijetet (loanwords)
+                   "bijeljin")           # Bijeljina (place name)
 VERB_IJE = re.compile(r"^(?:ub|pop|isp|raz|na|za|po|do|pro|iz|pre|od|sa|s)?(?:p|b|š|kr|l|v|m)ij(?:em|eš|emo|ete|e)$")
 
 C = "bcčćdđfghjklmnprsštvzž"

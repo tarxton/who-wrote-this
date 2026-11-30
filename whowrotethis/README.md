@@ -21,7 +21,10 @@ The script prints passages per author and warns about missing files, scanned PDF
 undetected variants and authors with fewer than 3 novels. It can be run on a partial collection.
 
 ## What the script does
-- Extracts text from PDFs, removes page numbers and running headers/footers, joins words hyphenated across lines.
+- Extracts text from PDFs, removes page numbers, chapter numbers, section breaks, running headers/footers
+  and footnotes, joins words hyphenated across lines.
+- Fixes OCR misreads of `I`/`O` as `1`/`0`, and rejoins words split by a faulty PDF text layer
+  (only for PDFs where this is detected; it prints a note when it happens).
 - Transliterates Cyrillic to Latin and normalises quotes.
 - Cuts each novel into 300-word passages (the incomplete last passage is dropped).
 - Caps passages per author, spread evenly across novels and through each novel.
