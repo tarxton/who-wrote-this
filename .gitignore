@@ -1,7 +1,3 @@
-# Generated passage file (rebuild with build_chunks.py)
-whowrotethis/authorship_chunks.csv
-authorship_chunks*.csv
-
 # Large model artefacts
 *.pt
 *.bin
