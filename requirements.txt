@@ -1,14 +1,23 @@
+# Lower bounds that work both locally (Python 3.10+) and on Google Colab.
+
 # data gathering
-pandas
-pypdf
+pandas>=2.2
+pypdf>=5.0
 
 # analysis and classic models
-numpy
-scikit-learn
-matplotlib
-seaborn
+numpy>=1.26
+scipy>=1.11
+scikit-learn>=1.5
+matplotlib>=3.8
+seaborn>=0.13
 jupyter
+pytest>=8.0
 
-# BERTić (classla/bcms-bertic)
-torch
-transformers
+# BERTić (classla/bcms-bertic): tokenizer, frozen representations, fine-tuning
+torch>=2.3
+transformers>=4.44
+accelerate>=0.33
+datasets>=2.20
+
+# name masking (named-entity recognition for Bosnian, Croatian, Serbian)
+classla>=2.1

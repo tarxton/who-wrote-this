@@ -18,3 +18,7 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated outputs
+results/predictions/
+.pytest_cache/

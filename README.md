@@ -12,10 +12,19 @@ whowrotethis/        data gathering: builds authorship_chunks.csv from the novel
   normalise.py       variant normalisation (ijekavian -> ekavian, lexical doublets)
   metadata.csv       one row per novel (author, country group, title, year, edition, variant)
   authorship_chunks.csv  generated dataset, one row per passage
+  splits.csv         fold (0-2) of every novel; shared by all models
   texts/             novel files (private repository only; do not redistribute)
+src/                 shared code
+  data.py            loading the passage table
+  make_splits.py     writes splits.csv
+  splits.py          novel-level outer and inner folds
+  features.py        function words, character n-grams, style features
+  models.py          majority, Burrows' Delta, logistic regression, SVM, random forest, probe
+  evaluate.py        macro-F1, novel-level votes, country-group breakdown
+  run_classic.py     nested cross-validation for the classic models
+tests/               pytest checks for splits, features and Delta
 notebooks/           EDA, models, evaluation
-src/                 shared code (features, splits, models)
-results/             figures and metric tables
+results/             metrics.csv, predictions/, figures
 ```
 
 Raw texts and passages are used for analysis only and must not be redistributed. Re-run the steps below to rebuild `authorship_chunks.csv` after adding novels or editing `metadata.csv`.
@@ -76,8 +85,22 @@ Scanned PDFs without a text layer are skipped; run OCR first, e.g. `ocrmypdf -l 
 | `text` | passage, Latin script |
 | `text_normalised` | passage with variant markers normalised |
 
+## Running the classic models
+
+From the repository root:
+
+```powershell
+python -m src.run_classic                                  # all models, original text, all 3 outer folds
+python -m src.run_classic --models delta svm --texts text text_normalised
+python -m src.run_classic --split block --tag smoke         # pipeline test while authors have only 1 novel
+python -m pytest tests
+```
+
+`--split novel` (default) refuses to run until every author has a novel in every fold. `--split block` cuts each novel into three contiguous blocks instead; train and test then share novels, so its scores are optimistic and only show that the code runs.
+
 ## Pipeline
 
-- **Validation:** one held-out novel per author as the test set; cross-validation folds hold out one novel per author; all preprocessing fitted on training folds only.
+- **Validation:** every novel has a fold (0, 1, 2) in `splits.csv`, one novel per author per fold. Each fold in turn is the test set (3 outer folds, 45 novel-level predictions); inside, the two remaining folds are the cross-validation folds for tuning. Fold 0 is the primary test fold for runs too expensive to repeat (BERTić fine-tuning). All preprocessing is fitted on training folds only.
+- **BERTić input length:** a 300-word passage is 395–849 BERTić tokens (median about 470) and about 21% exceed the 512-token limit, unevenly by author (most for Marinković and Kiš). Truncation would cut more from some authors than others, so each passage is encoded in overlapping 512-token windows and the window outputs are averaged.
 - **Models:** majority baseline, Burrows' Delta, logistic regression, linear SVM, random forest, BERTić frozen + logistic regression, BERTić fine-tuned, plus a country-group probe.
 - **Metrics:** macro-F1 (main), accuracy, per-author F1, confusion matrix; passage and whole-novel level; original vs variant-normalised vs name-masked text.
