@@ -110,6 +110,7 @@ def clean(text: str) -> str:
     text = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", text)             # words hyphenated across lines
     text = re.sub(r"[„“”«»]", '"', text)
     text = re.sub(r"[‘’‚]", "'", text)
+    text = re.sub(r"\.{4,}", "...", text)                          # dot leaders in lists and bills
     text = re.sub(r"\s+", " ", text)
     text = fix_ocr_digits(text)
     return text.strip()

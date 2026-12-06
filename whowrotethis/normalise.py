@@ -35,12 +35,14 @@ WORD_MAP = {
     "suradnja": "saradnja", "suradnik": "saradnik", "uvjet": "uslov", "uvjeti": "uslovi", "uvjeta": "uslova",
     "povijest": "istorija", "povijesti": "istorije", "znanost": "nauka", "znanosti": "nauke",
     "kolodvor": "stanica", "kolodvoru": "stanici", "ured": "kancelarija", "uredu": "kancelariji",
+    # "šta" is only interrogative, while "što" is also a conjunction in every variant
+    # ("zato što"), so the merged form is "što" even though most other entries map to Serbian
     "vani": "napolju", "šta": "što",
     "njezin": "njen", "njezina": "njena", "njezino": "njeno", "njezini": "njeni", "njezine": "njene",
     "njezinu": "njenu", "njezinog": "njenog", "njezinom": "njenom", "njezinoj": "njenoj",
     "siječanj": "januar", "veljača": "februar", "ožujak": "mart", "travanj": "april", "svibanj": "maj",
     "lipanj": "jun", "srpanj": "jul", "kolovoz": "avgust", "rujan": "septembar", "listopad": "oktobar",
-    "studeni": "novembar", "prosinac": "decembar",
+    "prosinac": "decembar",   # not "studeni": it is also the adjective "cold" ("od studeni")
     # jat words the rules below get wrong
     "prije": "pre", "dvije": "dve", "dvjema": "dvema", "ljeto": "leto", "ljeta": "leta", "ljetu": "letu",
     "ljetni": "letnji", "ljepota": "lepota", "ljepote": "lepote", "ljepotu": "lepotu", "ljepši": "lepši",
@@ -120,9 +122,21 @@ def _normalise_word(w: str) -> str:
     return _match_case(w, out) if out != lw else w
 
 
+SENTENCE_START = re.compile(r"(?:^|[.!?:;…\"'(\[–—-]|[.!?…][\"')\]])\s*$")
+
+
+def _is_proper_noun(text: str, start: int, word: str) -> bool:
+    """A capitalised word inside a sentence is taken as a name (Butkove Stijene, sa Lijeske) and
+    left unchanged. Capitalised words after sentence or dialogue punctuation are still converted."""
+    if not word[:1].isupper() or (word.isupper() and len(word) > 1):
+        return False
+    return not SENTENCE_START.search(text[max(0, start - 4):start])
+
+
 def normalise_variant(text: str) -> str:
     text = FUTURE.sub(lambda m: m.group(1) + m.group(2), text)
-    return re.sub(r"\w+", lambda m: _normalise_word(m.group(0)), text)
+    return re.sub(r"\w+", lambda m: m.group(0) if _is_proper_noun(text, m.start(), m.group(0))
+                  else _normalise_word(m.group(0)), text)
 
 
 # ------------------------------------------------------------------ detection
