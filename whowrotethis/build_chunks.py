@@ -46,9 +46,11 @@ def read_pages(path: Path) -> list[str]:
         pages = []
         for p in PdfReader(str(path)).pages:
             try:
-                pages.append(p.extract_text(extraction_mode="layout") or "")
+                t = p.extract_text(extraction_mode="layout") or ""
             except Exception:
-                pages.append(p.extract_text() or "")
+                t = ""
+            # layout mode returns nothing, without an error, for some PDFs (e.g. OCR text layers)
+            pages.append(t if t.strip() else (p.extract_text() or ""))
         return pages
     raise ValueError(f"unsupported file type: {path.suffix}")
 
