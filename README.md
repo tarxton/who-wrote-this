@@ -22,6 +22,9 @@ src/                 shared code
   models.py          majority, Burrows' Delta, logistic regression, SVM, random forest, probe
   evaluate.py        macro-F1, novel-level votes, country-group breakdown
   run_classic.py     nested cross-validation for the classic models
+  mask_names.py      name masking with classla NER, writes whowrotethis/text_masked.csv
+  run_bertic.py      BERTić: frozen embeddings + logistic regression, and fine-tuning
+  report.py          summary tables and confusion matrix from the saved results
 tests/               pytest checks for splits, features and Delta
 notebooks/           EDA, models, evaluation
 results/             metrics.csv, predictions/, figures
@@ -47,12 +50,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-BERTić fine-tuning needs a GPU; it can be run on Google Colab.
+BERTić fine-tuning needs a GPU with at least 4 GB, or Google Colab. On Windows `pip install torch` gives a CPU-only build; for the GPU build run
+`pip install --upgrade --force-reinstall --no-deps torch --index-url https://download.pytorch.org/whl/cu126`.
 
 ## Building the dataset
 
 1. Put the novel files in `whowrotethis/texts/`, named as in the `file_name` column of `metadata.csv` (e.g. `BIH_ANDRIC_N1.pdf`). `.pdf` and `.txt` are supported.
-2. Fill in `edition` and `variant` in `metadata.csv`. Optionally set `start_after` / `end_before` to cut front and back matter.
+2. Fill in `edition` and `variant` in `metadata.csv`. Set `start_after` / `end_before` to cut front and back matter: forewords, afterwords and blurbs are written by other people, often about the author by name. If the PDF lost or swapped letters, set `letter_repair` (e.g. `c>č c>ć z>ž dj>đ`).
 3. Run from the `whowrotethis/` folder:
 
    **Windows**
@@ -66,6 +70,8 @@ BERTić fine-tuning needs a GPU; it can be run on Google Colab.
    cd whowrotethis
    python3 build_chunks.py --texts texts --meta metadata.csv --out authorship_chunks.csv
    ```
+
+The first run reads every PDF (several minutes) and stores the pages in `.cache/`; later runs take about a minute.
 
 Options: `--words 300` (passage length), `--cap 400` (max passages per author, `0` = no cap). The script works on a partial collection and warns about missing files, scanned PDFs and authors with fewer than 3 novels.
 
@@ -96,7 +102,16 @@ python -m src.run_classic --split block --tag smoke         # pipeline test whil
 python -m pytest tests
 ```
 
-`--split novel` (default) refuses to run until every author has a novel in every fold. `--split block` cuts each novel into three contiguous blocks instead; train and test then share novels, so its scores are optimistic and only show that the code runs.
+`--split novel` (default) leaves out authors with fewer than `--min-novels` novels (default 2). An author with two novels is kept and is missing from the test set of one fold; macro-F1 is taken over the authors present in the test fold. `--split block` cuts each novel into three contiguous blocks instead; train and test then share novels, so its scores are optimistic and only show that the code runs.
+
+## Running BERTić and the report
+
+```powershell
+python -m src.mask_names                          # adds text_masked; re-run after build_chunks.py
+python -m src.run_bertic --mode frozen --texts text text_normalised text_masked
+python -m src.run_bertic --mode finetune --save   # fine-tuned models go to models/
+python -m src.report                              # results/summary.csv, per_author_f1.csv, figures/
+```
 
 ## Pipeline
 

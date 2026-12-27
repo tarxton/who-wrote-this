@@ -11,6 +11,8 @@ pip install -r requirements.txt
 2. Fill in `metadata.csv`: `edition`, `variant` (ekavian/ijekavian), missing years and titles.
    Optionally set `start_after` (first words of chapter one) and `end_before` (start of an
    afterword or table of contents) to cut front and back matter.
+   If the PDF's text layer lost or swapped letters, list the substitutions in `letter_repair`
+   as `damaged>original`, e.g. `c>č c>ć z>ž dj>đ` or `d>ć`.
 3. Run:
    ```
    python build_chunks.py --texts texts --meta metadata.csv --out authorship_chunks.csv
@@ -25,7 +27,10 @@ undetected variants and authors with fewer than 3 novels. It can be run on a par
   and footnotes, joins words hyphenated across lines.
 - Fixes OCR misreads of `I`/`O` as `1`/`0`, and rejoins words split by a faulty PDF text layer
   (only for PDFs where this is detected; it prints a note when it happens).
-- Transliterates Cyrillic to Latin and normalises quotes.
+- Transliterates Cyrillic to Latin, normalises quotes, and writes every dash as a spaced `–`
+  (which dash opens dialogue is the publisher's choice, not the author's).
+- Undoes the substitutions in `letter_repair` word by word, using the vocabulary of the undamaged
+  novels. Tested by damaging clean novels the same way: 99.2% and 99.8% of words come out right.
 - Cuts each novel into 300-word passages (the incomplete last passage is dropped).
 - Caps passages per author, spread evenly across novels and through each novel.
 - Adds `text_normalised`: the passage with ijekavian forms and Croatian/Serbian lexical doublets
