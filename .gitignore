@@ -22,3 +22,12 @@ Thumbs.db
 # Generated outputs
 results/predictions/
 .pytest_cache/
+
+# Extracted PDF pages and model caches
+.cache/
+
+# Trained models
+models/
+
+# Near-full novel text, rebuilt by python -m src.mask_names
+whowrotethis/text_masked.csv

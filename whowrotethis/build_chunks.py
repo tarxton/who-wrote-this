@@ -13,11 +13,17 @@ Optional per-novel columns in metadata.csv:
                  (e.g. the first words of chapter one), to drop front matter
     end_before   text is cut at the last occurrence of this phrase
                  (e.g. the start of the afterword or table of contents)
+    letter_repair  substitutions a faulty PDF text layer made, as "damaged>original"
+                 (e.g. "c>č c>ć z>ž dj>đ"); undone word by word, see repair_letters
 """
 import argparse
+import itertools
+import json
+import math
 import re
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
@@ -33,6 +39,10 @@ CYR2LAT = {
     "С": "S", "Т": "T", "Ћ": "Ć", "У": "U", "Ф": "F", "Х": "H", "Ц": "C", "Ч": "Č", "Џ": "Dž", "Ш": "Š",
 }
 CYR2LAT.update({k.lower(): v.lower() for k, v in CYR2LAT.items()})
+# letters that some PDF fonts map to a neighbouring code page
+CYR2LAT.update({"ñ": "đ", "Ñ": "Đ", "ð": "đ", "Ð": "Đ", "ĉ": "č", "Ĉ": "Č"})
+
+DOWNLOAD_NOTICE = re.compile(r"This file was downloaded from Z-Library.*", re.S)
 
 
 # ---------------------------------------------------------------- extraction
@@ -53,6 +63,20 @@ def read_pages(path: Path) -> list[str]:
             pages.append(t if t.strip() else (p.extract_text() or ""))
         return pages
     raise ValueError(f"unsupported file type: {path.suffix}")
+
+
+def read_pages_cached(path: Path, cache_dir: Path) -> list[str]:
+    """read_pages, stored on disk until the file changes (PDF extraction is the slow step)."""
+    stat = path.stat()
+    cached = cache_dir / f"{path.name}.{stat.st_size}.{stat.st_mtime_ns}.json"
+    if cached.exists():
+        return json.loads(cached.read_text(encoding="utf-8"))
+    pages = read_pages(path)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    # a lone surrogate from a broken font cannot be written as UTF-8
+    pages = [p.encode("utf-8", "replace").decode("utf-8") for p in pages]
+    cached.write_text(json.dumps(pages, ensure_ascii=False), encoding="utf-8")
+    return pages
 
 
 FOOTNOTE_LINE = re.compile(r"^\s*(\d{1,2})\s+\S")
@@ -115,7 +139,15 @@ def clean(text: str) -> str:
     text = re.sub(r"\.{4,}", "...", text)                          # dot leaders in lists and bills
     text = re.sub(r"\s+", " ", text)
     text = fix_ocr_digits(text)
-    return text.strip()
+    text = DOWNLOAD_NOTICE.sub("", text)
+    return unify_dashes(text).strip()
+
+
+def unify_dashes(text: str) -> str:
+    """Which dash opens a line of dialogue (-, – or —) is the publisher's choice, not the author's.
+    Every dash becomes a spaced '–'; hyphens inside words ('crno-bijeli') are kept."""
+    text = re.sub(r"\s*[–—]+\s*|(?<!\w)-+\s*|\s*-+(?!\w)", " – ", text)
+    return re.sub(r"(?: – ){2,}| {2,}", lambda m: " – " if "–" in m.group(0) else " ", text)
 
 
 def fix_ocr_digits(text: str) -> str:
@@ -193,6 +225,50 @@ def rejoin_split_words(text: str, reference: set[str]) -> tuple[str, int]:
     return re.sub(r"(?<!\w)(\w+) (?=(\w+)(?!\w))", repl, text), joins
 
 
+def _grams(word: str) -> list[str]:
+    w = f"^{word}$"
+    return [w[i:i + 4] for i in range(max(len(w) - 3, 1))]
+
+
+def repair_letters(text: str, rules: str, reference: Counter) -> tuple[str, int]:
+    """Undo letter substitutions made by a faulty text layer ('kuca' -> 'kuća', 'mogude' -> 'moguće').
+    `rules` lists them as "damaged>original"; `reference` counts the words of the undamaged novels.
+    Each word gets the most frequent reference word it can stand for. Words the reference does not
+    know get the variant whose letter 4-grams are most common in the reference vocabulary."""
+    options: dict[str, list[str]] = {}
+    for rule in rules.split():
+        bad, good = rule.split(">")
+        options.setdefault(bad, [bad]).append(good)
+    splitter = re.compile("(" + "|".join(sorted(map(re.escape, options), key=len, reverse=True)) + ")")
+    grams = Counter(g for w in reference for g in _grams(w))
+    memo: dict[str, str] = {}
+
+    def best(word: str) -> str:
+        if word not in memo:
+            parts = [options.get(p, [p]) for p in splitter.split(word)]
+            if math.prod(map(len, parts)) > 5000:
+                return word
+            variants = ["".join(v) for v in itertools.product(*parts)]
+            memo[word] = max(variants, key=lambda v: (reference[v], sum(math.log1p(grams[g]) for g in _grams(v))
+                                                      / len(_grams(v))))
+        return memo[word]
+
+    changed = 0
+
+    def repl(m):
+        nonlocal changed
+        w = m.group(0)
+        out = best(w.lower())
+        if out == w.lower():
+            return w
+        changed += 1
+        if w.isupper() and len(w) > 1:
+            return out.upper()
+        return out[:1].upper() + out[1:] if w[:1].isupper() else out
+
+    return re.sub(r"[^\W\d_]+", repl, text), changed
+
+
 def trim(text: str, start_after, end_before, novel_id) -> str:
     if isinstance(start_after, str) and start_after.strip():
         i = text.find(start_after.strip())
@@ -259,17 +335,21 @@ def main():
     ap.add_argument("--out", default="authorship_chunks.csv")
     ap.add_argument("--words", type=int, default=300, help="words per passage")
     ap.add_argument("--cap", type=int, default=400, help="max passages per author (0 = no cap)")
+    ap.add_argument("--cache", default=".cache", help="folder for the extracted PDF pages")
+    ap.add_argument("--jobs", type=int, default=4, help="PDFs read in parallel")
     args = ap.parse_args()
 
     meta = pd.read_csv(args.meta, dtype=str).fillna("")
     texts_dir = Path(args.texts)
-    novels, texts, missing = {}, {}, []
+    novels, texts = {}, {}
 
-    for _, m in meta.iterrows():
-        path = texts_dir / m["file_name"]
-        if not path.exists():
-            missing.append(m["novel_id"]); continue
-        pages = read_pages(path)
+    present = [m for _, m in meta.iterrows() if (texts_dir / m["file_name"]).exists()]
+    missing = [n for n in meta["novel_id"] if n not in {m["novel_id"] for m in present}]
+    paths = [texts_dir / m["file_name"] for m in present]
+    with ProcessPoolExecutor(args.jobs) as pool:
+        all_pages = list(pool.map(read_pages_cached, paths, itertools.repeat(Path(args.cache))))
+
+    for m, pages in zip(present, all_pages):
         raw_chars = sum(len(p.strip()) for p in pages)
         if raw_chars < 1000:
             print(f"  ! {m['novel_id']}: almost no text extracted ({raw_chars} chars). "
@@ -281,10 +361,16 @@ def main():
 
     # PDFs whose text layer splits words: rejoin, using the cleanly extracted novels as a word list
     split_limit = 0.0008  # cleanly extracted novels stay around 0.02%
-    reference = set()
-    for _, text, rate in texts.values():
-        if rate <= split_limit:
-            reference.update(re.findall(r"\w+", text.lower()))
+    counts = Counter()
+    for m, text, rate in texts.values():
+        if rate <= split_limit and not m.get("letter_repair"):
+            counts.update(re.findall(r"[^\W\d_]+", text.lower()))
+    reference = set(counts)
+    for nid, (m, text, rate) in texts.items():
+        if m.get("letter_repair"):
+            text, changed = repair_letters(text, m["letter_repair"], counts)
+            print(f"  i {nid}: repaired damaged letters ({m['letter_repair']}) in {changed} words", file=sys.stderr)
+            texts[nid] = (m, text, rate)
     for nid, (m, text, rate) in texts.items():
         if rate > split_limit:
             text, joins = rejoin_split_words(text, reference)

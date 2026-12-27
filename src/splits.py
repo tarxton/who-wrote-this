@@ -21,7 +21,7 @@ from .data import SPLITS
 
 
 def passage_folds(df: pd.DataFrame, mode: str = "novel", splits_path: Path | str = SPLITS,
-                  n_folds: int = 3) -> np.ndarray:
+                  n_folds: int = 3, min_folds: int = 3) -> np.ndarray:
     if mode == "novel":
         fold_of = pd.read_csv(splits_path, dtype={"novel_id": str}).set_index("novel_id")["fold"]
         missing = set(df["novel_id"]) - set(fold_of.index)
@@ -29,7 +29,7 @@ def passage_folds(df: pd.DataFrame, mode: str = "novel", splits_path: Path | str
             raise ValueError(f"novels not in {splits_path}: {sorted(missing)}; re-run src.make_splits")
         folds = df["novel_id"].map(fold_of).to_numpy()
         present = pd.DataFrame({"author": df["author"], "fold": folds}).groupby("author")["fold"].nunique()
-        short = present[present < n_folds]
+        short = present[present < min_folds]
         if len(short):
             raise ValueError(f"{len(short)} author(s) lack a novel in some fold ({', '.join(short.index)}); "
                              "add their novels or use mode='block' for a pipeline test")
